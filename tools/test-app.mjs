@@ -24,7 +24,7 @@ console.log('\n[1] 必要な関数が全て存在するか');
 const NEEDED = ['analyze', 'analyzeCached', 'deepAnalyze', 'backtest', 'makeTicket', 'generate',
   'renderAnalysis', 'renderGenerate', 'renderTickets', 'renderData', 'renderDeep', 'renderBacktest',
   'editBoxHTML', 'cmpRow', 'cmpRowSE', 'cmpLegend', 'verdict', 'parseTable', 'parseJson', 'parseImport',
-  'normDate', 'mergeDraws', 'syncRemote', 'parseMizuhoRounds', 'diagnose', 'renderDiagnosis', 'similarSearch', 'shapeOf', 'simFilterSort', 'renderSimilar', 'exportCsv', 'exportJson', 'comb', 'hyperP', 'chiP', 'uniformityTest', 'chartData', 'renderChart', 'predEngine', 'nextDraw', 'popModel', 'payoutStats', 'ticketResults', 'importTickets', 'ticketNotice', 'addTicket', 'renderPredict', 'renderPop', 'render'];
+  'normDate', 'mergeDraws', 'syncRemote', 'parseMizuhoRounds', 'diagnose', 'renderDiagnosis', 'similarSearch', 'shapeOf', 'simFilterSort', 'renderSimilar', 'exportCsv', 'exportJson', 'comb', 'hyperP', 'chiP', 'uniformityTest', 'chartData', 'renderChart', 'predEngine', 'nextDraw', 'popModel', 'payoutStats', 'ticketResults', 'importTickets', 'ticketNotice', 'pushNotice', 'switchGame', 'autoSyncAll', 'addTicket', 'renderPredict', 'renderPop', 'render'];
 const missing = NEEDED.filter((n) => !new RegExp(`function ${n}\\b`).test(script));
 ok(`${NEEDED.length}個の関数が定義済み`, missing.length === 0, `未定義: ${missing.join(', ')}`);
 
@@ -49,7 +49,7 @@ console.log('\n[4] アプリのパーサを実行して検証');
 const require = createRequire(import.meta.url);
 const core = script.slice(0, script.indexOf('/* ===== HTML パーツ ===== */')).replace("'use strict';", '');
 const tmp = path.join(ROOT, 'tools', '.app-core.cjs');
-writeFileSync(tmp, core + '\nmodule.exports={GAMES,parseImport,parseJson,normDate,score,comb,hyperP,chiP,deepAnalyze,backtest,analyze,makeTicket,diagnose,similarSearch,shapeOf,simFilterSort,uniformityTest,pickRandom,mergeDraws,state,chartData,predEngine,nextDraw,popModel,payoutStats,ticketResults,bestResult,importTickets,ticketNotice,prizeOf,PRED};');
+writeFileSync(tmp, core + '\nmodule.exports={GAMES,parseImport,parseJson,normDate,score,comb,hyperP,chiP,deepAnalyze,backtest,analyze,makeTicket,diagnose,similarSearch,shapeOf,simFilterSort,uniformityTest,pickRandom,mergeDraws,state,chartData,predEngine,nextDraw,popModel,payoutStats,ticketResults,bestResult,importTickets,ticketNotice,pushNotice,importData,save,prizeOf,PRED};');
 const A = require(tmp);
 const L6 = A.GAMES.loto6, L7 = A.GAMES.loto7;
 
@@ -306,15 +306,26 @@ console.log('\n[10] 次回の予想（ウォークフォワード）');
   eq('出現回数が多い: 予想には A と B だけが並ぶ', get('hot').picks.every(n => A6.includes(n) || B6.includes(n)), true);
 }
 
-console.log('\n[11] 次回の抽せん日');
+console.log('\n[11] 次回の抽せん（いま買える回）');
 {
-  eq('ロト6: 木曜の次は月曜', A.nextDraw([{ round: 2152, date: '2026-11-05', numbers: [1,2,3,4,5,6], bonus: [] }], L6).date, '2026-11-09');
-  eq('ロト6: 月曜の次は木曜', A.nextDraw([{ round: 2151, date: '2026-11-02', numbers: [1,2,3,4,5,6], bonus: [] }], L6).date, '2026-11-05');
-  eq('ロト7: 金曜の次は金曜', A.nextDraw([{ round: 702, date: '2026-11-06', numbers: [1,2,3,4,5,6,7], bonus: [] }], L7).date, '2026-11-13');
-  const nd = A.nextDraw([{ round: 701, date: '2026-10-30', numbers: [1,2,3,4,5,6,7], bonus: [], carry: 0 },
-                         { round: 702, date: '2026-11-06', numbers: [1,2,3,4,5,6,7], bonus: [], carry: 345678900 }], L7);
-  eq('次回の回号とキャリーオーバー', [nd.round, nd.carry], [703, 345678900]);
+  // 結果は今日の日付で変わるので、必ず「いま」を渡す（渡さないと実行した日によって落ちる）
+  const at = (s) => new Date(s + '+09:00');
+  const d6 = (round, date, x) => ({ round, date, numbers: [1,2,3,4,5,6], bonus: [], ...x });
+  const d7 = (round, date, x) => ({ round, date, numbers: [1,2,3,4,5,6,7], bonus: [], ...x });
+  eq('ロト6: 木曜の次は月曜', A.nextDraw([d6(2152, '2026-11-05')], L6, at('2026-11-06T09:00')).date, '2026-11-09');
+  eq('ロト6: 月曜の次は木曜', A.nextDraw([d6(2151, '2026-11-02')], L6, at('2026-11-03T09:00')).date, '2026-11-05');
+  eq('ロト7: 金曜の次は金曜', A.nextDraw([d7(702, '2026-11-06')], L7, at('2026-11-07T09:00')).date, '2026-11-13');
+  const nd = A.nextDraw([d7(701, '2026-10-30', { carry: 0 }), d7(702, '2026-11-06', { carry: 345678900 })], L7, at('2026-11-07T09:00'));
+  eq('次回の回号とキャリーオーバー', [nd.round, nd.carry, nd.waiting], [703, 345678900, 0]);
   eq('履歴が無ければ null', A.nextDraw([], L6), null);
+  const L = [d6(2164, '2026-12-17', { carry: 5 })], pick = (s) => { const n = A.nextDraw(L, L6, at(s)); return [n.round, n.date, n.waiting, n.carry]; };
+  eq('抽せん日の締め切り前は、その日の回', pick('2026-12-21T18:29'), [2165, '2026-12-21', 0, 5]);
+  eq('締め切り後は、結果が届いていなくても次の回（キャリーオーバーは未確定）', pick('2026-12-21T18:30'), [2166, '2026-12-24', 1, null]);
+  eq('2回分届いていなくても数える', pick('2026-12-25T09:00'), [2167, '2026-12-28', 2, null]);
+  const ny = (cfg, d) => A.nextDraw([d], cfg, at(d.date + 'T20:00')).date;
+  eq('年末年始(12/31〜1/3)は抽せんなし: ロト6 木曜', ny(L6, d6(1, '2026-12-28')), '2027-01-04');
+  eq('年末年始は抽せんなし: ロト6 月曜→木曜とも休み(2018年末の実績)', ny(L6, d6(1, '2018-12-27')), '2019-01-07');
+  eq('年末年始は抽せんなし: ロト7 金曜', ny(L7, d7(1, '2026-12-25')), '2027-01-08');
 }
 
 console.log('\n[12] 人気の推定');
@@ -407,6 +418,37 @@ console.log('\n[16] 新しい回の結果のお知らせ');
   ok('当せんなしも知らせる', A.ticketNotice('loto6', [200]).win === false);
   A.state.tickets.loto6 = [];
   eq('対象のマイ番号が無ければ知らせない', A.ticketNotice('loto6', [200]), null);
+}
+
+console.log('\n[16b] お知らせは見るまで消えない');
+{
+  A.state.notices = [];
+  A.pushNotice('loto6', { win: true, text: 'ロト6 当せん' });
+  A.pushNotice('loto7', { win: false, text: 'ロト7 なし1' });
+  A.pushNotice('loto7', { win: false, text: 'ロト7 なし2' });
+  A.pushNotice('loto6', null);
+  A.pushNotice('loto6', { win: false, text: 'ロト6 なし' });
+  eq('当せんは残り、当せんなしは同じゲームの新しいものに置き換わる', A.state.notices.map(n => n.game + ':' + n.text), ['loto6:ロト6 当せん', 'loto7:ロト7 なし2', 'loto6:ロト6 なし']);
+  A.state.notices = [];
+  A.state.store.loto6 = [200, 201].map(r => ({ id: 'r' + r, round: r, date: '', numbers: [1,2,3,4,5,6], bonus: [7], prize: [[0,0],[1,1e7],[10,3e5],[1000,6900],[1e5,1000]] }));
+  A.state.tickets.loto6 = [{ id: 'k', numbers: [1,2,3,4,5,6], from: 200, to: 204 }];
+  const nt = A.ticketNotice('loto6', [200, 201]);
+  ok('継続の1口が2回分照合されても「1口」', /1口を照合し、2件が当せん/.test(nt.text), nt.text);
+  ok('該当なし(0口)の等級は「0円」と出さない', !/0円/.test(nt.text), nt.text);
+  A.state.tickets.loto6 = [];
+}
+
+console.log('\n[16c] 公式データと、手入力・デモデータ');
+{
+  const N = [1,2,3,4,5,6], off = [{ round: 400, date: '2026-06-01', numbers: N, bonus: [7] }, { round: 401, date: '2026-06-04', numbers: [8,9,10,11,12,13], bonus: [14] }];
+  const run = (rows, inc = off, o = { update: true }) => { A.state.store.loto6 = rows; const r = A.mergeDraws('loto6', inc, o); return [A.state.store.loto6.map(d => d.round), r.replaced, r.demo, r.addedRounds]; };
+  const man = (date, numbers = N) => ({ id: 'm', round: null, date, numbers, bonus: [] });
+  eq('手入力した回は公式の回に置き換わり、新しい回として数える', run([man('2026-06-01')]), [[400, 401], 1, 0, [400, 401]]);
+  eq('手入力の日付が翌日でも同じ回とみなす', run([man('2026-06-02')])[0], [400, 401]);
+  eq('既に二重になっている手入力も外す', run([{ id: 'o', ...off[0] }, man('2026-06-02')], [off[0]])[0], [400]);
+  eq('日付が離れた同じ番号や、番号の違う手入力は残す', run([man('2026-01-05'), man('2026-06-01', [1,2,3,4,5,9])])[0], [null, null, 400, 401]);
+  eq('デモデータは実データと混ぜない', run([{ id: 'demo0_x', round: null, date: '2026-05-01', numbers: [20,21,22,23,24,25], bonus: [] }]), [[400, 401], 0, 1, [400, 401]]);
+  eq('ファイルの追記では手入力もデモもそのまま', run([man('2026-06-01'), { id: 'demo1_x', round: null, date: '', numbers: [20,21,22,23,24,25], bonus: [] }], off, {})[0], [null, null, 401]);
 }
 
 console.log('\n[17] 賞金データの取り込みとマージ');

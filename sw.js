@@ -4,7 +4,7 @@
  * （旧版は index.html をキャッシュ優先で返していたため、
  *   再アップロードしても永久に古い画面が出るという不具合がありました）
  */
-const APP_VERSION = 'v2.6.0';
+const APP_VERSION = 'v2.6.1';
 const CACHE = 'lotolab-' + APP_VERSION;
 
 const ASSETS = [
@@ -38,15 +38,18 @@ self.addEventListener('message', e => {
 });
 
 function networkFirst(req, fallbackUrl) {
+  const fromCache = () => caches.match(req).then(hit => hit || (fallbackUrl ? caches.match(fallbackUrl) : undefined));
   return fetch(req)
     .then(res => {
+      // 配信元の障害（5xx）でエラーページが返ってきたら、オフラインと同じく保存済みのものを使う
+      if (res && res.status >= 500) return fromCache().then(hit => hit || res);
       if (res && res.ok) {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
       }
       return res;
     })
-    .catch(() => caches.match(req).then(hit => hit || (fallbackUrl ? caches.match(fallbackUrl) : undefined)));
+    .catch(fromCache);
 }
 
 function cacheFirst(req) {
