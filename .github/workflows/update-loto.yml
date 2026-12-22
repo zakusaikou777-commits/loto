@@ -152,3 +152,26 @@ jobs:
                 title, body, labels: ['auto-update']
               });
             }
+
+      # 一時的な遮断などで立った Issue は、次に成功したら閉じる（開いたままだと、直ったのかどうか分からない）
+      - name: 復旧したら失敗の Issue を閉じる
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = '当せん番号の自動更新に失敗しました';
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', labels: 'auto-update'
+            });
+            for (const i of issues.filter(i => i.title === title && !i.pull_request)) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: i.number,
+                body: 'その後の自動更新が成功したので閉じます。\n\nログ: ' + context.serverUrl + '/'
+                  + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: i.number,
+                state: 'closed', state_reason: 'completed'
+              });
+            }

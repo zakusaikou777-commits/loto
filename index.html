@@ -235,7 +235,7 @@ html,body{margin:0;background:#0c0b10;-webkit-text-size-adjust:100%}
 .notice{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-radius:12px;padding:11px 13px;margin-bottom:14px;font-size:12.5px;line-height:1.6;
   background:rgba(255,255,255,.05);border:1px solid var(--line2);color:var(--txt)}
 .notice.win{background:rgba(110,190,120,.12);border-color:rgba(110,190,120,.35);color:#c6ecca}
-.notice>span{flex:1;min-width:190px}
+.notice>span{flex:1;min-width:130px}
 .tmeta{flex-basis:100%;font-size:11px;color:var(--mut);line-height:1.6}
 .share{font-size:11px;color:var(--mut);margin-left:auto;white-space:nowrap}
 </style>
@@ -257,6 +257,8 @@ const OTHER = { loto6:'loto7', loto7:'loto6' };
 const todayISO = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const fmtDate = s => s ? s.replace(/-/g,'.') : '—';
 const yen = n => n==null ? '—' : Math.round(n).toLocaleString('ja-JP')+'円';
+/* ISO（UTC）の時刻を端末の時刻で表示する。文字列のまま切り出すと日本では9時間ずれる */
+const fmtTime = s => { const d=new Date(s), p=v=>String(v).padStart(2,'0'); return isNaN(d)?'—':d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes()); };
 const WDAY = ['日','月','火','水','木','金','土'];
 const hexToRgb = h => { h=h.replace('#',''); return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]; };
 const lerp = (a,b,t) => { const A=hexToRgb(a),B=hexToRgb(b); const c=A.map((v,i)=>Math.round(v+(B[i]-v)*t)); return 'rgb('+c[0]+','+c[1]+','+c[2]+')'; };
@@ -376,7 +378,8 @@ function ticketResults(tk,draws,cfg){
     const b=hasB?d.bonus.reduce((c,n)=>c+(set.has(n)?1:0),0):0;
     const r=rankInfo(cfg,m,b,hasB);
     const p=r&&Number.isInteger(r.rank)&&Array.isArray(d.prize)?d.prize[r.rank-1]:null;
-    return {d,m,r,amount:p?p[1]:null};
+    // 公式に「該当なし」（0口）の等級は金額も0円なので、金額なしとして扱う
+    return {d,m,r,amount:p&&p[0]>0?p[1]:null};
   });
 }
 function bestResult(tk,draws,cfg){
@@ -389,7 +392,7 @@ function bestResult(tk,draws,cfg){
 /* ===== 状態 ===== */
 let state={game:'loto6',store:{loto6:[],loto7:[]},tickets:{loto6:[],loto7:[]},tab:'analysis',
   sel:[],bsel:[],tsel:[],showBonus:false,date:todayISO(),strategy:'random',sets:[],excludePast:false,
-  importMode:'merge',showNote:true,flash:'',pasteText:'',anaView:'basic',edit:null,bt:null,btRunning:false,simSel:[],simMatch:0,simShape:100,simSort:'match',simLimit:200,histLimit:100,dmWin:50,dmBonus:true,dmTable:false,predMethod:'combo',tspan:1,notice:null,simFrom:'',simExcludeId:'',
+  importMode:'merge',showNote:true,flash:'',pasteText:'',anaView:'basic',edit:null,bt:null,btRunning:false,simSel:[],simMatch:0,simShape:100,simSort:'match',simLimit:200,histLimit:100,dmWin:50,dmBonus:true,dmTable:false,predMethod:'combo',tspan:1,notices:[],saveError:'',simFrom:'',simExcludeId:'',
   autoSync:true,syncing:false,syncInfo:{loto6:null,loto7:null},lastWarn:'',syncError:{loto6:'',loto7:''}};
 
 const LS={d6:'lotolab-loto6',d7:'lotolab-loto7',t6:'lotolab-tk-loto6',t7:'lotolab-tk-loto7',
@@ -405,6 +408,7 @@ function load(){
   if(typeof meta.autoSync==='boolean') state.autoSync=meta.autoSync;
   if(meta.syncInfo) state.syncInfo=Object.assign({loto6:null,loto7:null},meta.syncInfo);
   if(typeof meta.showNote==='boolean') state.showNote=meta.showNote;
+  if(Array.isArray(meta.notices)) state.notices=meta.notices.filter(n=>n&&GAMES[n.game]&&typeof n.text==='string').map(n=>({game:n.game,win:!!n.win,text:n.text}));
 }
 function migrate(arr,cfg){
   if(!Array.isArray(arr))return[];
@@ -429,11 +433,12 @@ function save(){
     localStorage.setItem(LS.d7,JSON.stringify(state.store.loto7));
     localStorage.setItem(LS.t6,JSON.stringify(state.tickets.loto6));
     localStorage.setItem(LS.t7,JSON.stringify(state.tickets.loto7));
-    localStorage.setItem(LS.meta,JSON.stringify({autoSync:state.autoSync,syncInfo:state.syncInfo,showNote:state.showNote}));
+    localStorage.setItem(LS.meta,JSON.stringify({autoSync:state.autoSync,syncInfo:state.syncInfo,showNote:state.showNote,notices:state.notices}));
+    state.saveError='';
     return true;
   }catch(e){
-    // 容量超過などを黙って握り潰さない
-    state.flash='⚠ 保存できませんでした（ブラウザの保存容量不足の可能性）。CSVで書き出してバックアップしてください。';
+    // 容量超過などを黙って握り潰さない。直後の「登録しました」などの flash に上書きされないよう、別に持って出し続ける
+    state.saveError='この端末に保存できませんでした（ブラウザの保存容量不足や、プライベートブラウズの可能性）。このまま閉じると今回の変更は失われます。データタブの「JSONで保存」でバックアップしてください。';
     return false;
   }
 }
@@ -618,8 +623,9 @@ function score(res,cfg){
 
 /* ===== マージ ===== */
 function keyOf(d){ return d.round!=null ? 'r'+d.round : 'd'+d.date+'|'+d.numbers.join('-'); }
-/* opts.update: 同じ回号の内容が違えば取り込む側に合わせる（公式データの訂正を反映するため）。
-   利用者が ✎ で直した回（edited）は上書きしない */
+/* opts.update: 公式データの取り込み。同じ回号の内容が違えば取り込む側に合わせる（公式の訂正を反映するため）。
+   利用者が ✎ で直した回（edited）は上書きしない。
+   手入力した回には回号が無いので、公式の同じ回が入ったら置き換える。デモデータは実データと混ぜない */
 function mergeDraws(gameKey,incoming,opts){
   opts=opts||{};
   const existing=state.store[gameKey];
@@ -644,26 +650,42 @@ function mergeDraws(gameKey,incoming,opts){
       continue;
     }
     const k=keyOf(d), k2=d.date+'|'+d.numbers.join('-');
-    if(seen.has(k)||alt.has(k2))continue;
+    // 公式データは、回号の無い手入力と同じ内容でも取り込む（手入力の方をあとで外す）
+    if(seen.has(k)||(alt.has(k2)&&!(opts.update&&d.round!=null)))continue;
     seen.add(k); alt.add(k2);
     merged.push({id:uid(),...d}); added++;
     if(d.round!=null) addedRounds.push(d.round);
   }
-  if(added||updated||filled) state.store[gameKey]=merged;
-  return {added,updated,filled,addedRounds};
+  let out=merged, demo=0, replaced=0;
+  if(opts.update && incoming.length){
+    // 手入力の日付は「入力した日」のままのことが多いので、同じ番号で前後7日以内なら同じ回とみなす
+    // （同じ組み合わせが1週間のうちに2回出る確率は、無視できるほど小さい）
+    const byNums=new Map();
+    merged.forEach(d=>{ if(d.round!=null){ const k=d.numbers.join('-'); byNums.set(k,[...(byNums.get(k)||[]),d.date]); } });
+    const near=(a,b)=>!a||!b||Math.abs(new Date(a)-new Date(b))<=7*864e5;
+    out=merged.filter(d=>{
+      if(String(d.id).startsWith('demo')){ demo++; return false; }
+      if(d.round==null && (byNums.get(d.numbers.join('-'))||[]).some(x=>near(x,d.date))){ replaced++; return false; }
+      return true;
+    });
+  }
+  if(added||updated||filled||demo||replaced) state.store[gameKey]=out;
+  return {added,updated,filled,demo,replaced,addedRounds};
 }
 
 function importData(text){
   const cfg=GAMES[state.game];
   // バックアップ（JSON）に入っているマイ番号を戻す。ファイルに書かれたゲームの方へ入れる
-  let tk=0, tkGame=state.game;
+  // （確認画面で取り込みをやめたときに番号だけ入らないよう、取り込みが決まってから戻す）
+  let tkArr=null, tkGame=state.game;
   const t0=String(text||'').trim();
-  if(t0[0]==='{'){ try{ const o=JSON.parse(t0); if(o&&Array.isArray(o.tickets)){ if(GAMES[o.game]) tkGame=o.game; tk=importTickets(tkGame,o.tickets); } }catch(e){} }
-  const tkMsg=tk?' / マイ番号 '+tk+'口を復元'+(tkGame!==state.game?'（'+GAMES[tkGame].name+'）':''):'';
+  if(t0[0]==='{'){ try{ const o=JSON.parse(t0); if(o&&Array.isArray(o.tickets)){ if(GAMES[o.game]) tkGame=o.game; tkArr=o.tickets; } }catch(e){} }
+  const restore=()=>tkArr?importTickets(tkGame,tkArr):0;
   const mine=parseImport(text,cfg);
   const oth=GAMES[OTHER[state.game]];
   const theirs=parseImport(text,oth);
   if(!mine||!mine.draws.length){
+    const tk=restore();
     if(tk){ save(); flash('マイ番号を'+tk+'口復元しました'+(tkGame!==state.game?'（'+GAMES[tkGame].name+'。当せん番号も取り込むには上部で切り替えてください）':'')); return; }
     if(theirs&&theirs.draws.length){
       flash('このファイルは'+oth.name+'のデータのようです。上部で'+oth.name+'に切り替えてから取り込んでください');
@@ -690,7 +712,8 @@ function importData(text){
     msg=clean.length+'件を取り込みました（置き換え）';
   }
   state.bt=null;
-  msg+=tkMsg;
+  const tk=restore();
+  if(tk) msg+=' / マイ番号 '+tk+'口を復元'+(tkGame!==state.game?'（'+GAMES[tkGame].name+'）':'');
   if(mine.noDate) msg+=' / 日付を読み取れなかった行 '+mine.noDate+'件';
   // 回号がそろっていれば順序は回号で決まるので、警告するのは回号のない行があるときだけ
   const needDate=mine.noDate && arr.some(d=>d.round==null);
@@ -726,16 +749,16 @@ async function syncRemote(opts){
     // 「未配置」と混同すると原因が分からなくなるので区別する。
     if(!parsed||!parsed.draws.length) throw new Error('emptyfile');
     const before=state.store[gameKey].reduce((a,d)=>d.round!=null&&d.round>a?d.round:a,-1);
-    const {added,updated,addedRounds}=mergeDraws(gameKey,parsed.draws,{update:true});
-    if(added||updated) state.bt=null;
+    const {added,updated,demo,replaced,addedRounds}=mergeDraws(gameKey,parsed.draws,{update:true});
+    if(added||updated||demo||replaced) state.bt=null;
     // 手元の最新より新しい回が入ったら、その回を対象にしたマイ番号の結果を知らせる（初回の一括取り込みでは出さない）
     const fresh=before>=0?addedRounds.filter(r=>r>before):[];
-    if(fresh.length){ const nt=ticketNotice(gameKey,fresh); if(nt) state.notice=nt; }
+    if(fresh.length) pushNotice(gameKey,ticketNotice(gameKey,fresh));
     _syncedThisSession[gameKey]=true;
     state.syncInfo[gameKey]={updated:j.updated||'',latest:j.latestRound||null,total:parsed.draws.length,at:new Date().toISOString()};
     state.syncError[gameKey]='';
     save();
-    const fixed=updated?'（'+updated+'件を公式データの訂正に合わせて修正）':'';
+    const fixed=(updated?'（'+updated+'件を公式データの訂正に合わせて修正）':'')+(demo?'（デモデータ'+demo+'件は取り除きました）':'');
     if(!opts.silent) flash(added?added+'件の新しい抽せん結果を取り込みました'+fixed:updated?updated+'件を公式データの訂正に合わせて修正しました':'すでに最新です');
     else if(added||updated){ state.flash=added?'最新の'+cfg.name+'結果を'+added+'件追加しました'+fixed:cfg.name+'の'+updated+'件を公式データの訂正に合わせて修正しました'; clearTimeout(_ft); _ft=setTimeout(()=>{state.flash='';render();},2800); }
   }catch(e){
@@ -1049,18 +1072,26 @@ function chartData(draws,cfg,win){
 }
 
 /* ===== 次回の抽せん =====
-   回号は最新回の次。日付は最新回の後の最初の抽せん曜日（年末年始などはずれるので「予定」として出す）。
-   キャリーオーバーは最新回の CSV に載っている「次回へ繰り越す額」 */
-function nextDraw(draws,cfg){
+   いま買える回を返す。手元の最新回の次から抽せん日を順にたどり、販売が締め切られた回は飛ばす
+   （結果の取り込みは半日ほど遅れるので、単に「最新回の次」とすると、抽せん済みの回にマイ番号を登録してしまう）。
+   12/31〜1/3 は抽せんが無い（2012年以降の実績）。それ以外の休みもありうるので日付は「予定」として出す。
+   waiting: 締め切り済みで結果がまだ手元に無い回の数。その間はキャリーオーバーも分からない */
+const nextDrawDate=(iso,cfg)=>{
+  const d0=new Date(iso+'T00:00:00');
+  for(let i=1;i<=21;i++){
+    const x=new Date(d0); x.setDate(d0.getDate()+i);
+    const md=String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+    if(cfg.days.includes(x.getDay()) && !(md>='12-31'||md<='01-03')) return x.getFullYear()+'-'+md;
+  }
+  return '';
+};
+function nextDraw(draws,cfg,now){
   const last=[...draws].sort(byChronoDesc)[0];
   if(!last) return null;
-  let date='';
-  if(last.date){
-    const d0=new Date(last.date+'T00:00:00');
-    for(let i=1;i<=7;i++){ const x=new Date(d0); x.setDate(d0.getDate()+i);
-      if(cfg.days.includes(x.getDay())){ date=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); break; } }
-  }
-  return {round:last.round!=null?last.round+1:null,date,carry:typeof last.carry==='number'?last.carry:null,last};
+  const t=(now||new Date()).getTime(), closed=d=>t>=new Date(d+'T18:30:00+09:00').getTime();   // 抽せん日の18:30に販売終了
+  let date=last.date?nextDrawDate(last.date,cfg):'', waiting=0;
+  while(date && closed(date)){ waiting++; date=nextDrawDate(date,cfg); }
+  return {round:last.round!=null?last.round+1+waiting:null,date,waiting,carry:!waiting&&typeof last.carry==='number'?last.carry:null,last};
 }
 
 /* ===== 次回の予想（パターン分析） =====
@@ -1226,14 +1257,21 @@ function ticketNotice(gameKey,rounds){
   if(!target.length) return null;
   let checked=0; const wins=[];
   for(const tk of state.tickets[gameKey]){
-    for(const x of ticketResults(tk,target,cfg)){
-      checked++;
+    const res=ticketResults(tk,target,cfg);
+    if(res.length) checked++;   // 継続の番号は複数の回と照合しても1口と数える
+    for(const x of res){
       if(x.r) wins.push('第'+x.d.round+'回 '+x.r.label+(x.amount!=null?'（'+yen(x.amount)+'）':''));
     }
   }
   if(!checked) return null;
   const rs=[...set].sort((a,b)=>a-b), head=cfg.name+' 第'+rs.join('・')+'回の結果: マイ番号 '+checked+'口を照合し、';
-  return {win:wins.length>0,text:head+(wins.length?wins.length+'口が当せん — '+wins.join(' / '):'当せんはありませんでした')};
+  return {win:wins.length>0,text:head+(wins.length?wins.length+'件が当せん — '+wins.join(' / '):'当せんはありませんでした')};
+}
+/* お知らせを足す。閉じるまで残すので、両方のゲームに新しい回が入っても、見る前に再読み込みされても消えない。
+   当せんの無いお知らせだけは、同じゲームの新しいお知らせで置き換える */
+function pushNotice(gameKey,nt){
+  if(!nt) return;
+  state.notices=state.notices.filter(n=>n.text!==nt.text&&(n.win||n.game!==gameKey)).concat({game:gameKey,...nt}).slice(-6);
 }
 
 /* ===== HTML パーツ ===== */
@@ -1786,13 +1824,15 @@ function nextDrawCard(cfg,draws){
   const when=(nd.round!=null?'第'+nd.round+'回':'次回')
     +(nd.date?'（予定 '+fmtDate(nd.date)+' '+WDAY[new Date(nd.date+'T00:00:00').getDay()]+'）':'');
   let carry;
-  if(nd.carry==null) carry='<span class="muted">キャリーオーバー: 賞金データの取得待ちです</span>';
-  else if(nd.carry>0) carry='<b style="color:var(--gold2)">キャリーオーバー '+yen(nd.carry)+'</b><br><span class="muted">前回1等が出なかった分が、次回の1等に上乗せされます（当たる確率は変わりません）。</span>';
+  if(nd.waiting) carry='<span class="muted">抽せん済みの'+(nd.last.round!=null?'第'+(nd.last.round+1)+(nd.waiting>1?'〜'+(nd.last.round+nd.waiting):'')+'回':nd.waiting+'回分')
+    +'の結果がまだ届いていません。キャリーオーバーは結果が届くと表示します（自動更新は抽せんの翌日ごろ）。</span>';
+  else if(nd.carry==null) carry='<span class="muted">キャリーオーバー: 賞金データの取得待ちです</span>';
+  else if(nd.carry>0) carry='<b style="color:var(--gold2)">キャリーオーバー '+yen(nd.carry)+'</b><br><span class="muted">前回までに支払われなかった1等の当せん金が、次回の1等に上乗せされます（当たる確率は変わりません）。</span>';
   else carry='キャリーオーバーはありません。';
   const ps=payoutStats(draws,cfg);
   const ev=(ps.avgCarry!=null&&ps.avgNoCarry!=null)
     ?'<p class="rnote">1口（'+cfg.price+'円）あたりの払戻しの実績: キャリーオーバーがあった回は平均 '+yen(ps.avgCarry*cfg.price)+'（'+ps.nCarry+'回）、'
-     +'なかった回は平均 '+yen(ps.avgNoCarry*cfg.price)+'（'+ps.nNoCarry+'回）。どちらも1口の価格を下回ります。</p>':'';
+     +'なかった回は平均 '+yen(ps.avgNoCarry*cfg.price)+'（'+ps.nNoCarry+'回）。'+(ps.avgCarry<1&&ps.avgNoCarry<1?'どちらも1口の価格を下回ります。':'')+'</p>':'';
   return card('次回の抽せん',when,'<p style="margin:0;font-size:13px;line-height:1.7">'+carry+'</p>'+ev);
 }
 function renderPredict(cfg,draws){
@@ -1898,7 +1938,7 @@ function syncCardHTML(cfg){
   const btn='<button class="primary" data-action="sync"'+(state.syncing?' disabled':'')+'>'+(state.syncing?'<span class="spin"></span>取得中…':'最新結果を取得')+'</button>';
   const auto='<button class="chip'+(state.autoSync?' on':'')+'" data-action="toggleAutoSync">起動時に自動取得 '+(state.autoSync?'ON':'OFF')+'</button>';
   let txt;
-  if(info) txt='配信データ更新日 <b>'+esc(info.updated||'不明')+'</b>'+(info.latest?'（最新 第'+info.latest+'回）':'')+'<br>収録 '+info.total+'回分 / 最終確認 '+esc(String(info.at).slice(0,16).replace('T',' '));
+  if(info) txt='配信データ更新日 <b>'+esc(info.updated||'不明')+'</b>'+(info.latest?'（最新 第'+info.latest+'回）':'')+'<br>収録 '+info.total+'回分 / 最終確認 '+esc(fmtTime(info.at));
   else txt='まだ取得していません。<code>data/'+cfg.key+'.json</code> が公開されていれば、ボタン一つで最新の当せん結果を追記します。';
   const se=state.syncError[cfg.key];
   const err=se?'<div class="warnbox">'+esc(se)+'</div>':'';
@@ -2003,8 +2043,9 @@ function render(){
     '<header class="hd"><div class="hd-mark">幸</div><div class="hd-txt"><h1>宝くじ分析ラボ</h1><p>ロト6・ロト7 ― 出現傾向の可視化 &amp; 番号ジェネレーター</p></div></header>'+
     '<div class="switch">'+sw+'</div>'+ note +
     '<nav class="tabs">'+tabs+'</nav>'+
-    (state.notice?'<div class="notice'+(state.notice.win?' win':'')+'"><span>'+(state.notice.win?'🎉 ':'')+esc(state.notice.text)+'</span>'
-      +'<button class="minighost" data-action="tab" data-tab="tickets">マイ番号を見る</button><button class="note-x" data-action="closeNotice" aria-label="閉じる">×</button></div>':'')+
+    (state.saveError?'<div class="warnbox" role="alert" style="margin:0 0 14px"><b>⚠ 保存できていません</b><br>'+esc(state.saveError)+'</div>':'')+
+    state.notices.map((n,i)=>'<div class="notice'+(n.win?' win':'')+'"><span>'+(n.win?'🎉 ':'')+esc(n.text)+'</span>'
+      +'<button class="minighost" data-action="noticeGo" data-game="'+n.game+'">マイ番号を見る</button><button class="note-x" data-action="closeNotice" data-i="'+i+'" aria-label="閉じる">×</button></div>').join('')+
     (state.flash?'<div class="flash">'+esc(state.flash)+'</div>':'')+
     '<section class="pane">'+paneHTML()+'</section>'+
     '<footer class="ft">宝くじは余裕資金の範囲で。生成番号は娯楽目的であり、当選を保証するものではありません。<br>当せん確認は必ずみずほ銀行公式でお願いします。</footer>';
@@ -2012,14 +2053,16 @@ function render(){
 }
 
 /* ===== イベント ===== */
+function switchGame(g){
+  state.game=g; state.sel=[]; state.bsel=[]; state.tsel=[]; state.sets=[]; state.lastWarn=''; state.edit=null; state.bt=null; state.simSel=[]; state.simFrom=''; state.simExcludeId=''; state.simLimit=200; state.histLimit=100;
+  // syncInfo は保存されるので「一度でも取得したか」で判定すると、2回目以降の起動で新着を取りに行かなくなる
+  if(state.autoSync && !_syncedThisSession[g]) setTimeout(()=>syncRemote({silent:true}),0);
+}
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-action]'); if(!t)return;
   const a=t.dataset.action; const cfg=GAMES[state.game];
   switch(a){
-    case 'game': state.game=t.dataset.game; state.sel=[]; state.bsel=[]; state.tsel=[]; state.sets=[]; state.lastWarn=''; state.edit=null; state.bt=null; state.simSel=[]; state.simFrom=''; state.simExcludeId=''; state.simLimit=200; state.histLimit=100;
-      // syncInfo は保存されるので「一度でも取得したか」で判定すると、2回目以降の起動で新着を取りに行かなくなる
-      if(state.autoSync && !_syncedThisSession[state.game]) setTimeout(()=>syncRemote({silent:true}),0);
-      break;
+    case 'game': switchGame(t.dataset.game); break;
     case 'tab': state.tab=t.dataset.tab; break;
     case 'closeNote': state.showNote=false; save(); break;
     case 'toggle': { const n=+t.dataset.n; if(state.sel.includes(n))state.sel=state.sel.filter(x=>x!==n); else if(state.sel.length<cfg.pick){state.sel=[...state.sel,n];state.bsel=state.bsel.filter(x=>x!==n);} break; }
@@ -2162,7 +2205,8 @@ document.addEventListener('click',e=>{
       const ms=predCached(draws,cfg).methods, m=ms.find(x=>x.key===state.predMethod)||ms[0];
       flash(ticketFlash(addTicket(state.game,m.picks,1))); return;
     }
-    case 'closeNotice': state.notice=null; break;
+    case 'noticeGo': if(state.game!==t.dataset.game) switchGame(t.dataset.game); state.tab='tickets'; break;   // お知らせのゲームに切り替えて開く
+    case 'closeNotice': state.notices=state.notices.filter((_,i)=>i!==+t.dataset.i); save(); break;
     case 'tdel': state.tickets[state.game]=state.tickets[state.game].filter(x=>x.id!==t.dataset.id); save(); break;
     case 'tclearAll': if(!confirm(cfg.name+'の登録番号をすべて削除しますか?'))return; state.tickets[state.game]=[]; save(); break;
     default: return;
@@ -2188,7 +2232,19 @@ let _rz; window.addEventListener('resize',()=>{ clearTimeout(_rz); _rz=setTimeou
 
 load(); render();
 // 起動時は両方のゲームを取りに行く（表示中でない方も新着を取り込むため）。同時には走れないので順番に
-if(state.autoSync) syncRemote({silent:true,game:'loto6'}).then(()=>syncRemote({silent:true,game:'loto7'}));
+let _lastAuto=0;
+function autoSyncAll(){
+  if(!state.autoSync) return;
+  _lastAuto=Date.now();
+  syncRemote({silent:true,game:'loto6'}).then(()=>syncRemote({silent:true,game:'loto7'}));
+}
+autoSyncAll();
+// ホーム画面に追加したアプリは閉じても裏で生き続け、戻っても起動時の処理が走らない。30分以上たっていたら取り直す
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible' || Date.now()-_lastAuto<30*60*1000) return;
+  if(!state.sel.length) state.date=todayISO();
+  autoSyncAll();
+});
 
 </script>
 <script>
